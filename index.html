@@ -1,0 +1,1392 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import {
+  Shield, Users, Play, Shuffle, Clock, CheckCircle2, XCircle,
+  Scale, Copy, LogOut, Send, Eye, FileText, AlertTriangle,
+  Sparkles, RefreshCw, ChevronRight, Lock, UserCheck, HelpCircle,
+  Award, Gavel
+} from 'lucide-react';
+
+// --- INITIALISATION FIREBASE ---
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'gav-game-default';
+
+// --- DONNÉES DU JEU (45+ Preuves & Suggestions de questions) ---
+const EVIDENCE_CARDS = [
+  { id: 1, title: "Ticket de cinéma déchiré", detail: "Film : 'Amour & Tronçonneuses', séance de 21h15", emoji: "🎬" },
+  { id: 2, title: "Parapluie jaune fluo", detail: "Retrouvé complètement retourné près d'un buisson", emoji: "☂️" },
+  { id: 3, title: "Reçu de kebab à 23h42", detail: "Menu Maxi Galette, sauce blanche samouraï, supplément feta", emoji: "🥙" },
+  { id: 4, title: "Clé de scooter tordue", detail: "Avec un porte-clés en forme de dauphin rose", emoji: "🛵" },
+  { id: 5, title: "Ticket de métro usagé", detail: "Composté à Châtelet à 00h08", emoji: "🚇" },
+  { id: 6, title: "Photo floue dans un parc", detail: "On y aperçoit un canard qui semble furieux", emoji: "🦆" },
+  { id: 7, title: "Paire de lunettes de soleil cassée", detail: "Il manque le verre droit", emoji: "🕶️" },
+  { id: 8, title: "Boîte de pizza vide", detail: "Pizza Hawaïenne (ananas/jambon), payée en espèces", emoji: "🍕" },
+  { id: 9, title: "Ticket de caisse de supermarché", detail: "3 concombres, de l'huile d'olive et du scotch américain", emoji: "🛒" },
+  { id: 10, title: "Chaussette rouge orpheline", detail: "Taille 43, motif rennes de Noël", emoji: "🧦" },
+  { id: 11, title: "Clé USB sans étiquette", detail: "Contient un seul dossier nommé 'NE PAS OUVRIR'", emoji: "💾" },
+  { id: 12, title: "Carte postale non envoyée", detail: "Écrite à la hâte : 'On arrive, prépare la pelle'", emoji: "💌" },
+  { id: 13, title: "Un gant en cuir noir", detail: "Main gauche uniquement, sent fort le parfum à la vanille", emoji: "🧤" },
+  { id: 14, title: "Canette de boisson énergisante", detail: "Écrasée avec rage sur un banc public", emoji: "🥫" },
+  { id: 15, title: "Billet de train composté", detail: "Aller simple pour Melun, départ 06h12", emoji: "🚆" },
+  { id: 16, title: "Perruque blonde synthétique", detail: "Accrochée dans une gouttière au 2ème étage", emoji: "👱" },
+  { id: 17, title: "Un téléphone à clapet", detail: "Contient 14 appels manqués de 'Maman'", emoji: "📱" },
+  { id: 18, title: "Note manuscrite sur un post-it", detail: "'Code du cadenas : l'âge du chien de Kevin'", emoji: "📝" },
+  { id: 19, title: "Bouteille de champagne vide", detail: "Millésime très bas de gamme, bouchon retrouvé loin", emoji: "🍾" },
+  { id: 20, title: "Crayon Ikea mâchouillé", detail: "Plein de marques de dents nerveuses", emoji: "✏️" },
+  { id: 21, title: "Paquet de mouchoirs vide", detail: "Trouvé à côté d'un distributeur de billets", emoji: "🤧" },
+  { id: 22, title: "Bague en plastique doré", detail: "Semble provenir d'une machine à pince de fête foraine", emoji: "💍" },
+  { id: 23, title: "Brochure de cours de salsa", detail: "Avec un numéro de téléphone griffonné au dos", emoji: "💃" },
+  { id: 24, title: "Brosse à dents électrique", detail: "Toujours allumée dans un sac de sport", emoji: "🪥" },
+  { id: 25, title: "Photo d'un chat en costume", detail: "Imprimée en format A3 couleur", emoji: "🐈" },
+  { id: 26, title: "Ticket de parking impayé", detail: "Parking souterrain 'Place des Fêtes', 4h de dépassement", emoji: "🅿️" },
+  { id: 27, title: "Mégot de cigare bon marché", detail: "Écrasé dans un pot de géraniums", emoji: "🚬" },
+  { id: 28, title: "Écharpe de club de foot", detail: "Tachée de sauce barbecue et de boue", emoji: "🧣" },
+  { id: 29, title: "Un dé à 20 faces", detail: "Rouge translucide, retrouvé sous un canapé", emoji: "🎲" },
+  { id: 30, title: "Contravention pour stationnement", detail: "Garé sur une place de livraison devant une boulangerie", emoji: "📄" },
+  { id: 31, title: "Poignée de porte cassée", detail: "En laiton, visiblement arrachée avec précipitation", emoji: "🚪" },
+  { id: 32, title: "Masque de plongée", detail: "Un peu de sable fin encore collé à l'intérieur", emoji: "🤿" },
+  { id: 33, title: "Chargeur de téléphone coupé", detail: "Sectionné avec des ciseaux à bouts ronds", emoji: "🔌" },
+  { id: 34, title: "Boîte de Tic-Tac à la menthe", detail: "Il n'en reste qu'un seul au fond", emoji: "🍬" },
+  { id: 35, title: "Tournevis cruciforme", detail: "Manche jaune, plein de paillettes dorées", emoji: "🪛" },
+  { id: 36, title: "Casquette 'I Love NY'", detail: "À l'envers sur un lampadaire", emoji: "🧢" },
+  { id: 37, title: "Ticket de vestiaire", detail: "Numéro 404, boîte de nuit 'Le Macumba'", emoji: "🎟️" },
+  { id: 38, title: "Un pot de mayonnaise entamé", detail: "Avec une petite cuillère en plastique plantée dedans", emoji: "🫙" },
+  { id: 39, title: "Bracelet de festival fluo", detail: "Coupé, date de l'été dernier", emoji: " wristbands" },
+  { id: 40, title: "Lunettes de piscine bleues", detail: "L'élastique est cassé et réparé avec un trombone", emoji: "🥽" },
+  { id: 41, title: "Tasse 'Meilleur Collègue'", detail: "Fêlée, sent encore le café froid", emoji: "☕" },
+  { id: 42, title: "Badge d'accès visiteur", detail: "Tour de cou vert, expiré depuis 3 jours", emoji: "🪪" },
+  { id: 43, title: "Bouteille d'eau en verre", detail: "Contient un liquide suspect qui sent le vinaigre", emoji: "🍶" },
+  { id: 44, title: "Un ticket de loto", detail: "Tous les numéros sont cochés au feutre noir épais", emoji: "🎰" },
+  { id: 45, title: "Gilet jaune fluo", detail: "Plié en quatre et recouvert de poils de chien", emoji: "🦺" },
+];
+
+const QUESTION_SUGGESTIONS = [
+  "À quelle heure exacte vous êtes-vous quittés et devant quel lieu ?",
+  "Qui a payé l'addition et avec quel moyen de paiement ?",
+  "Quel temps faisait-il exactement quand vous êtes sortis ?",
+  "De quelle couleur était le vêtement principal de votre complice ce soir-là ?",
+  "Quel a été le tout premier sujet de conversation en vous retrouvant ?",
+  "Qui a eu l'idée d'aller à cet endroit précis ?",
+  "Avez-vous croisé quelqu'un que vous connaissiez ? Si oui, qui ?",
+  "Quel est le détail le plus bizarre que vous ayez vu pendant cette soirée ?",
+  "Si on regarde le téléphone de votre complice, quelle est la dernière photo prise ?",
+  "Par quel moyen de transport êtes-vous rentrés chez vous ?",
+  "Combien de temps êtes-vous restés sur place (en minutes/heures) ?",
+  "Qu'avez-vous commandé ou mangé en dernier ?",
+  "Avez-vous menti à un proche sur l'endroit où vous alliez ?",
+  "Quel était le prénom de la personne qui vous a servi ou accueilli ?",
+  "Qui était le plus nerveux des deux au moment de partir ?",
+  "Quel objet précis avez-vous laissé derrière vous en partant ?"
+];
+
+const TEAM_COLORS = [
+  { id: 'A', name: 'Binôme A', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40', dot: 'bg-amber-400', ring: 'ring-amber-500/30' },
+  { id: 'B', name: 'Binôme B', badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40', dot: 'bg-sky-400', ring: 'ring-sky-500/30' },
+  { id: 'C', name: 'Binôme C', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', dot: 'bg-emerald-400', ring: 'ring-emerald-500/30' },
+  { id: 'D', name: 'Binôme D', badge: 'bg-purple-500/20 text-purple-300 border-purple-500/40', dot: 'bg-purple-400', ring: 'ring-purple-500/30' },
+];
+
+const MAX_QUESTIONS = 8;
+const ALIBI_DURATION_SECONDS = 180; // 3 minutes
+
+// Utilitaire pour générer un code à 4 lettres
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+// Utilitaire pour piocher N éléments aléatoires
+function pickRandom(arr, n) {
+  const copy = [...arr];
+  const result = [];
+  while (result.length < n && copy.length > 0) {
+    const idx = Math.floor(Math.random() * copy.length);
+    result.push(copy.splice(idx, 1)[0]);
+  }
+  return result;
+}
+
+// Verdict humoristique selon le score / 8
+function getVerdict(score) {
+  if (score >= 7) return { title: "INNOCENTÉS — LIBRES !", sub: "Alibi en béton armé. La police vous présente ses excuses et un café tiède.", color: "text-emerald-400", border: "border-emerald-500/50", stamp: "LIBRE" };
+  if (score >= 5) return { title: "SURSIS — ON VOUS A À L'ŒIL", sub: "Quelques petits trous dans votre récit, mais rien de prouvé. Ne quittez pas la ville.", color: "text-amber-400", border: "border-amber-500/50", stamp: "SURSIS" };
+  if (score >= 3) return { title: "GARDÉS À VUE 48H", sub: "Vos versions divergent trop. Appelez vite un très bon avocat.", color: "text-orange-400", border: "border-orange-500/50", stamp: "SUSPECT" };
+  return { title: "PRISON À PERPÉTUITÉ !", sub: "C'était un désastre. Vous ne vous êtes même pas mis d'accord sur la base.", color: "text-rose-400", border: "border-rose-500/50", stamp: "COUPABLE" };
+}
+
+export default function App() {
+  // --- ÉTAT AUTHENTIFICATION & ROOM ---
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [pseudo, setPseudo] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [roomId, setRoomId] = useState(null);
+  const [roomData, setRoomData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+
+  // --- ÉTATS LOCAUX UI ---
+  const [questionInput, setQuestionInput] = useState('');
+  const [answerInput, setAnswerInput] = useState('');
+  const [remainingSeconds, setRemainingSeconds] = useState(ALIBI_DURATION_SECONDS);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showConfirmLeave, setShowConfirmLeave] = useState(false);
+
+  // Afficher un message temporaire
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
+  // --- INITIALISATION AUTH ---
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth error:", err);
+        setErrorMsg("Erreur d'authentification. Veuillez rafraîchir la page.");
+      }
+    };
+    initAuth();
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // --- SYNCHRONISATION FIRESTORE DE LA SALLE ---
+  useEffect(() => {
+    if (!user || !roomId) return;
+    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gav_rooms', roomId);
+    const unsub = onSnapshot(
+      roomRef,
+      (snap) => {
+        if (snap.exists()) {
+          setRoomData(snap.data());
+        } else {
+          setErrorMsg("La salle a été fermée ou n'existe plus.");
+          setRoomId(null);
+          setRoomData(null);
+        }
+      },
+      (err) => {
+        console.error("Firestore snapshot error:", err);
+        setErrorMsg("Erreur de synchronisation avec le serveur.");
+      }
+    );
+    return () => unsub();
+  }, [user, roomId]);
+
+  // --- CHRONOMÈTRE SYNCHRONISÉ (PHASE ALIBI) ---
+  useEffect(() => {
+    if (!roomData || roomData.phase !== 'alibi' || !roomData.alibiEndsAt) return;
+    const updateTimer = () => {
+      const diff = Math.max(0, Math.floor((roomData.alibiEndsAt - Date.now()) / 1000));
+      setRemainingSeconds(diff);
+    };
+    updateTimer();
+    const interval = setInterval(updateTimer, 500);
+    return () => clearInterval(interval);
+  }, [roomData?.phase, roomData?.alibiEndsAt]);
+
+  // Réinitialiser le champ de réponse quand une nouvelle question arrive
+  useEffect(() => {
+    setAnswerInput('');
+  }, [roomData?.questionIndex]);
+
+  // --- HELPERS UTILISATEUR ACTUEL ---
+  const myPlayer = useMemo(() => {
+    if (!user || !roomData?.players) return null;
+    return roomData.players[user.uid] || null;
+  }, [user, roomData]);
+
+  const isHost = roomData?.hostId === user?.uid;
+  const isPolice = myPlayer?.role === 'police';
+  const myTeamId = myPlayer?.teamId || null;
+
+  const playersList = useMemo(() => {
+    if (!roomData?.players) return [];
+    return Object.entries(roomData.players).map(([uid, p]) => ({ uid, ...p }));
+  }, [roomData?.players]);
+
+  const policePlayers = useMemo(() => playersList.filter(p => p.role === 'police'), [playersList]);
+  const suspectPlayers = useMemo(() => playersList.filter(p => p.role === 'suspect'), [playersList]);
+
+  const teamsMap = useMemo(() => {
+    const map = {};
+    suspectPlayers.forEach(p => {
+      if (p.teamId) {
+        if (!map[p.teamId]) map[p.teamId] = [];
+        map[p.teamId].push(p);
+      }
+    });
+    return map;
+  }, [suspectPlayers]);
+
+  const activeTeamIds = useMemo(() => Object.keys(teamsMap).sort(), [teamsMap]);
+
+  // --- ACTIONS LOBBY ---
+  const handleCreateRoom = async () => {
+    if (!pseudo.trim()) {
+      setErrorMsg("Entre ton pseudo d'abord !");
+      return;
+    }
+    if (!user) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const code = generateRoomCode();
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gav_rooms', code);
+      const initialData = {
+        code,
+        hostId: user.uid,
+        phase: 'lobby',
+        createdAt: Date.now(),
+        players: {
+          [user.uid]: {
+            name: pseudo.trim().slice(0, 18),
+            role: 'police',
+            teamId: null,
+            ready: false,
+            joinedAt: Date.now()
+          }
+        },
+        evidence: [],
+        alibiEndsAt: null,
+        questionIndex: 0,
+        currentQuestion: '',
+        questionStatus: 'waiting_question', // waiting_question | answering | revealed
+        answers: {},
+        judgments: {}, // { [teamId]: 'point' | 'zero' | 'voting' }
+        votes: {}, // { [teamId]: { [uid]: 'yes' | 'no' } }
+        scores: {}, // { [teamId]: number }
+        history: []
+      };
+      await setDoc(roomRef, initialData);
+      setRoomId(code);
+      showToast(`Salle ${code} créée !`);
+    } catch (err) {
+      console.error(err);
+      setErrorMsg("Impossible de créer la salle.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleJoinRoom = async () => {
+    const cleanCode = joinCode.trim().toUpperCase();
+    if (!pseudo.trim()) {
+      setErrorMsg("Entre ton pseudo d'abord !");
+      return;
+    }
+    if (cleanCode.length !== 4) {
+      setErrorMsg("Le code de salle doit faire 4 caractères.");
+      return;
+    }
+    if (!user) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gav_rooms', cleanCode);
+      const snap = await getDoc(roomRef);
+      if (!snap.exists()) {
+        setErrorMsg(`Aucune salle trouvée avec le code ${cleanCode}.`);
+        setLoading(false);
+        return;
+      }
+      const data = snap.data();
+      // Ajouter le joueur s'il n'est pas déjà dedans
+      if (!data.players?.[user.uid]) {
+        await updateDoc(roomRef, {
+          [`players.${user.uid}`]: {
+            name: pseudo.trim().slice(0, 18),
+            role: 'suspect',
+            teamId: 'A',
+            ready: false,
+            joinedAt: Date.now()
+          }
+        });
+      }
+      setRoomId(cleanCode);
+    } catch (err) {
+      console.error(err);
+      setErrorMsg("Impossible de rejoindre la salle.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateRoom = async (payload) => {
+    if (!roomId) return;
+    try {
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gav_rooms', roomId);
+      await updateDoc(roomRef, payload);
+    } catch (err) {
+      console.error("Update room error:", err);
+      showToast("Erreur de connexion, réessaie.");
+    }
+  };
+
+  const handleAssignRole = async (uid, role, teamId = null) => {
+    if (!isHost) return;
+    await updateRoom({
+      [`players.${uid}.role`]: role,
+      [`players.${uid}.teamId`]: role === 'police' ? null : teamId
+    });
+  };
+
+  const handleRandomizeRoles = async () => {
+    if (!isHost) return;
+    const shuffled = [...playersList].sort(() => Math.random() - 0.5);
+    if (shuffled.length < 2) {
+      showToast("Il faut au moins 2 joueurs !");
+      return;
+    }
+    // 1 policier si <= 5 joueurs, 2 policiers si >= 6 joueurs
+    const policeCount = shuffled.length >= 6 ? 2 : 1;
+    const updates = {};
+    shuffled.forEach((p, idx) => {
+      if (idx < policeCount) {
+        updates[`players.${p.uid}.role`] = 'police';
+        updates[`players.${p.uid}.teamId`] = null;
+      } else {
+        const suspectIdx = idx - policeCount;
+        const teamIdx = Math.floor(suspectIdx / 2) % TEAM_COLORS.length;
+        updates[`players.${p.uid}.role`] = 'suspect';
+        updates[`players.${p.uid}.teamId`] = TEAM_COLORS[teamIdx].id;
+      }
+      updates[`players.${p.uid}.ready`] = false;
+    });
+    await updateRoom(updates);
+    showToast("Rôles et binômes répartis aléatoirement !");
+  };
+
+  const handleStartAlibi = async () => {
+    if (!isHost) return;
+    if (policePlayers.length === 0) {
+      showToast("Il faut au moins 1 joueur dans la Police !");
+      return;
+    }
+    if (suspectPlayers.length === 0) {
+      showToast("Il faut au moins 1 Suspect !");
+      return;
+    }
+    const pickedEvidence = pickRandom(EVIDENCE_CARDS, 4);
+    const initialScores = {};
+    activeTeamIds.forEach(tid => { initialScores[tid] = 0; });
+
+    const readyResets = {};
+    playersList.forEach(p => { readyResets[`players.${p.uid}.ready`] = false; });
+
+    await updateRoom({
+      ...readyResets,
+      phase: 'alibi',
+      evidence: pickedEvidence,
+      alibiEndsAt: Date.now() + ALIBI_DURATION_SECONDS * 1000,
+      questionIndex: 0,
+      currentQuestion: '',
+      questionStatus: 'waiting_question',
+      answers: {},
+      judgments: {},
+      votes: {},
+      scores: initialScores,
+      history: []
+    });
+  };
+
+  // --- ACTIONS PHASE 1 : ALIBI ---
+  const handleToggleReady = async () => {
+    if (!user || !myPlayer) return;
+    await updateRoom({
+      [`players.${user.uid}.ready`]: !myPlayer.ready
+    });
+  };
+
+  const allReady = playersList.length > 0 && playersList.every(p => p.ready);
+
+  const handleStartInterrogation = async () => {
+    if (!isHost && !isPolice) return;
+    await updateRoom({
+      phase: 'interrogation',
+      questionIndex: 1,
+      currentQuestion: '',
+      questionStatus: 'waiting_question',
+      answers: {},
+      judgments: {},
+      votes: {}
+    });
+  };
+
+  // --- ACTIONS PHASE 2 : INTERROGATOIRE ---
+  const handleSendQuestion = async (textToSend) => {
+    const q = (textToSend || questionInput).trim();
+    if (!q) return;
+    await updateRoom({
+      currentQuestion: q,
+      questionStatus: 'answering',
+      answers: {},
+      judgments: {},
+      votes: {}
+    });
+    setQuestionInput('');
+    setShowSuggestions(false);
+  };
+
+  const handleSubmitAnswer = async () => {
+    if (!answerInput.trim() || !user) return;
+    await updateRoom({
+      [`answers.${user.uid}`]: answerInput.trim()
+    });
+    showToast("Réponse scellée au dossier !");
+  };
+
+  const suspectsAnsweredCount = suspectPlayers.filter(p => Boolean(roomData?.answers?.[p.uid])).length;
+  const allSuspectsAnswered = suspectPlayers.length > 0 && suspectsAnsweredCount === suspectPlayers.length;
+
+  const handleRevealAnswers = async () => {
+    await updateRoom({
+      questionStatus: 'revealed'
+    });
+  };
+
+  const handleJudgeTeam = async (teamId, decision) => {
+    // decision: 'point' | 'zero' | 'voting'
+    const currentJudgments = roomData?.judgments || {};
+    const prevDecision = currentJudgments[teamId];
+    const currentScore = roomData?.scores?.[teamId] || 0;
+
+    let newScore = currentScore;
+    if (decision === 'point' && prevDecision !== 'point') newScore += 1;
+    if (decision !== 'point' && prevDecision === 'point') newScore = Math.max(0, newScore - 1);
+
+    const updates = {
+      [`judgments.${teamId}`]: decision,
+      [`scores.${teamId}`]: newScore
+    };
+    if (decision === 'voting') {
+      updates[`votes.${teamId}`] = {};
+    }
+    await updateRoom(updates);
+  };
+
+  const handleCastVote = async (teamId, voteVal) => {
+    if (!user) return;
+    await updateRoom({
+      [`votes.${teamId}.${user.uid}`]: voteVal
+    });
+  };
+
+  const handleNextQuestion = async () => {
+    const nextIdx = (roomData?.questionIndex || 1) + 1;
+    const historyEntry = {
+      index: roomData.questionIndex,
+      question: roomData.currentQuestion,
+      judgments: roomData.judgments || {}
+    };
+    const newHistory = [...(roomData.history || []), historyEntry];
+
+    if (nextIdx > MAX_QUESTIONS) {
+      await updateRoom({
+        phase: 'verdict',
+        history: newHistory
+      });
+    } else {
+      await updateRoom({
+        questionIndex: nextIdx,
+        currentQuestion: '',
+        questionStatus: 'waiting_question',
+        answers: {},
+        judgments: {},
+        votes: {},
+        history: newHistory
+      });
+    }
+  };
+
+  // --- ACTIONS FIN DE PARTIE ---
+  const handleBackToLobby = async () => {
+    if (!isHost) return;
+    const readyResets = {};
+    playersList.forEach(p => { readyResets[`players.${p.uid}.ready`] = false; });
+    await updateRoom({
+      ...readyResets,
+      phase: 'lobby',
+      evidence: [],
+      questionIndex: 0,
+      currentQuestion: '',
+      questionStatus: 'waiting_question',
+      answers: {},
+      judgments: {},
+      votes: {},
+      history: []
+    });
+  };
+
+  const handleLeaveRoom = () => {
+    setRoomId(null);
+    setRoomData(null);
+    setShowConfirmLeave(false);
+  };
+
+  const handleCopyCode = () => {
+    if (!roomId) return;
+    navigator.clipboard?.writeText(roomId).catch(() => {});
+    setCopiedCode(true);
+    showToast(`Code ${roomId} copié !`);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  // Formatage chrono MM:SS
+  const formatTime = (sec) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  // --- STYLES & EFFETS PERSONNALISÉS ---
+  const customStyles = `
+    @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap');
+    .font-typewriter { font-family: 'Courier Prime', monospace; }
+    .font-sans-ui { font-family: 'Inter', system-ui, sans-serif; }
+    @keyframes siren-left {
+      0%, 100% { opacity: 0.12; }
+      50% { opacity: 0.28; }
+    }
+    @keyframes siren-right {
+      0%, 100% { opacity: 0.28; }
+      50% { opacity: 0.12; }
+    }
+    .siren-blue { animation: siren-left 3s ease-in-out infinite; }
+    .siren-red { animation: siren-right 3s ease-in-out infinite; }
+    .stamp {
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      border: 3px solid currentColor;
+      padding: 0.15rem 0.65rem;
+      transform: rotate(-8deg);
+      font-weight: 800;
+      display: inline-block;
+      opacity: 0.85;
+    }
+  `;
+
+  // --- RENDU : CHARGEMENT AUTH ---
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-amber-400 border-t-transparent rounded-full animate-spin" />
+          <p className="text-zinc-400 text-sm tracking-widest uppercase">Connexion au commissariat...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans-ui relative overflow-x-hidden selection:bg-amber-400/30 selection:text-amber-200">
+      <style>{customStyles}</style>
+
+      {/* Halo gyrophare discret en arrière-plan */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="siren-blue absolute -top-32 -left-32 w-96 h-96 rounded-full bg-blue-600 blur-[140px]" />
+        <div className="siren-red absolute -top-32 -right-32 w-96 h-96 rounded-full bg-rose-600 blur-[140px]" />
+        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[600px] h-[260px] rounded-full bg-amber-500/5 blur-[120px]" />
+      </div>
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-zinc-900/95 border border-amber-400/50 text-amber-300 px-5 py-2.5 rounded-full shadow-2xl shadow-black/60 text-sm font-medium flex items-center gap-2 backdrop-blur-md">
+          <Sparkles className="w-4 h-4" />
+          {toastMsg}
+        </div>
+      )}
+
+      {/* Modal confirmation quitter */}
+      {showConfirmLeave && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2">Quitter la salle ?</h3>
+            <p className="text-sm text-zinc-400 mb-6">Tu pourras toujours revenir avec le code <span className="font-typewriter text-amber-400">{roomId}</span> tant que la salle est active.</p>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => setShowConfirmLeave(false)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium transition"
+              >
+                Rester
+              </button>
+              <button
+                onClick={handleLeaveRoom}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold transition"
+              >
+                Quitter
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EN-TÊTE */}
+      <header className="relative z-10 border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-md sticky top-0">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-zinc-950 flex items-center justify-center shadow-lg shadow-amber-500/20">
+              <Shield className="w-6 h-6 stroke-[2.5]" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="font-extrabold tracking-tight text-lg leading-none">
+                  GAV <span className="text-amber-400">.</span>
+                </h1>
+                <span className="hidden sm:inline-block text-[10px] font-typewriter uppercase tracking-widest bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded border border-zinc-700">
+                  Dossier #404
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400 tracking-wide">GARDE À VUE — INTERROGATOIRE</p>
+            </div>
+          </div>
+
+          {roomId && roomData && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCopyCode}
+                className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-3 py-1.5 rounded-xl transition text-sm"
+                title="Copier le code de la salle"
+              >
+                <span className="text-zinc-400 text-xs hidden sm:inline">SALLE</span>
+                <span className="font-typewriter font-bold text-amber-400 tracking-widest">{roomId}</span>
+                {copiedCode ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
+              </button>
+              <button
+                onClick={() => setShowConfirmLeave(true)}
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-rose-950/60 border border-zinc-700 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 transition"
+                title="Quitter la salle"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* CONTENU PRINCIPAL */}
+      <main className="relative z-10 max-w-5xl mx-auto px-4 py-6 sm:py-10">
+        {errorMsg && (
+          <div className="mb-6 bg-rose-950/60 border border-rose-500/40 text-rose-200 px-4 py-3 rounded-xl text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span>{errorMsg}</span>
+            <button onClick={() => setErrorMsg('')} className="ml-auto text-rose-300 hover:text-white text-xs">Fermer</button>
+          </div>
+        )}
+
+        {/* ============================================================
+            ÉCRAN 0 : ACCUEIL (Créer / Rejoindre)
+           ============================================================ */}
+        {!roomId && (
+          <div className="max-w-xl mx-auto mt-4 sm:mt-8">
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-typewriter uppercase tracking-widest mb-4">
+                <Lock className="w-3.5 h-3.5" /> Confidentiel — Enquête en cours
+              </div>
+              <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-3">
+                Garde à Vue
+              </h2>
+              <p className="text-zinc-400 text-sm sm:text-base max-w-md mx-auto">
+                Un alibi en commun, deux suspects isolés, une police implacable et 8 questions pour tout faire capoter.
+              </p>
+            </div>
+
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/50 backdrop-blur-sm space-y-6">
+              {/* Pseudo */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">
+                  Ton pseudo d'interrogatoire
+                </label>
+                <input
+                  type="text"
+                  maxLength={18}
+                  value={pseudo}
+                  onChange={(e) => setPseudo(e.target.value)}
+                  placeholder="Ex: Inspecteur Derrick, Kevin..."
+                  className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-xl px-4 py-3.5 text-white placeholder-zinc-500 outline-none transition text-base"
+                />
+              </div>
+
+              {/* Créer une salle */}
+              <button
+                onClick={handleCreateRoom}
+                disabled={loading}
+                className="w-full bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-zinc-950 font-extrabold py-3.5 px-6 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                {loading ? 'Création...' : 'Ouvrir une nouvelle salle'}
+              </button>
+
+              <div className="flex items-center gap-3 text-xs text-zinc-500 uppercase tracking-widest">
+                <div className="h-px bg-zinc-800 flex-1" />
+                ou rejoindre
+                <div className="h-px bg-zinc-800 flex-1" />
+              </div>
+
+              {/* Rejoindre avec un code */}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="CODE (ex: GAV4)"
+                  className="flex-1 bg-zinc-950 border border-zinc-700 focus:border-sky-400 rounded-xl px-4 py-3 text-white font-typewriter uppercase tracking-widest placeholder-zinc-600 outline-none transition"
+                />
+                <button
+                  onClick={handleJoinRoom}
+                  disabled={loading}
+                  className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white font-bold px-6 py-3 rounded-xl transition shrink-0"
+                >
+                  Rejoindre
+                </button>
+              </div>
+            </div>
+
+            {/* Rappel rapide des règles */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
+              <div className="bg-zinc-900/50 border border-zinc-800/80 rounded-2xl p-4">
+                <div className="text-amber-400 font-typewriter text-xs mb-1">01. ALIBI</div>
+                <p className="text-xs text-zinc-400">3 minutes pour inventer une histoire commune à partir de 4 preuves.</p>
+              </div>
+              <div className="bg-zinc-900/50 border border-zinc-800/80 rounded-2xl p-4">
+                <div className="text-sky-400 font-typewriter text-xs mb-1">02. PIÈGES</div>
+                <p className="text-xs text-zinc-400">8 questions de la Police. Les suspects répondent en secret, séparément.</p>
+              </div>
+              <div className="bg-zinc-900/50 border border-zinc-800/80 rounded-2xl p-4">
+                <div className="text-rose-400 font-typewriter text-xs mb-1">03. VERDICT</div>
+                <p className="text-xs text-zinc-400">Même réponse = +1 point. Contradiction = 0 point. Qui sortira libre ?</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            ÉCRAN 1 : LOBBY (Répartition des rôles & binômes)
+           ============================================================ */}
+        {roomId && roomData && roomData.phase === 'lobby' && (
+          <div className="space-y-6">
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-xs font-typewriter uppercase tracking-widest text-zinc-400">Salle d'attente du commissariat</span>
+                </div>
+                <h2 className="text-2xl font-extrabold text-white flex items-center gap-3">
+                  Code : <span className="font-typewriter text-amber-400 tracking-widest">{roomId}</span>
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">{playersList.length} joueur{playersList.length > 1 ? 's' : ''} connecté{playersList.length > 1 ? 's' : ''}. Partage ce code avec tes potes !</p>
+              </div>
+
+              {isHost && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={handleRandomizeRoles}
+                    className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition"
+                  >
+                    <Shuffle className="w-4 h-4 text-amber-400" />
+                    Répartition aléatoire
+                  </button>
+                  <button
+                    onClick={handleStartAlibi}
+                    className="bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-lg shadow-amber-500/20 transition"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    Lancer la garde à vue
+                  </button>
+                </div>
+              )}
+              {!isHost && (
+                <div className="bg-zinc-950 border border-zinc-800 px-4 py-2.5 rounded-xl text-xs text-zinc-400">
+                  En attente de l'hôte pour lancer la partie...
+                </div>
+              )}
+            </div>
+
+            {/* Grille des joueurs */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Colonne Police */}
+              <div className="bg-zinc-900/70 border border-blue-500/30 rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-blue-400" />
+                    <h3 className="font-bold text-white">LA POLICE</h3>
+                  </div>
+                  <span className="text-xs bg-blue-500/20 text-blue-300 px-2.5 py-0.5 rounded-full font-typewriter">
+                    {policePlayers.length} agent{policePlayers.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+                {policePlayers.length === 0 ? (
+                  <p className="text-xs text-zinc-500 italic py-4 text-center">Aucun policier désigné</p>
+                ) : (
+                  <div className="space-y-2">
+                    {policePlayers.map(p => (
+                      <div key={p.uid} className="flex items-center justify-between bg-zinc-950/80 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-2 h-2 rounded-full bg-blue-400" />
+                          <span className="font-medium text-sm">{p.name}</span>
+                          {p.uid === user.uid && <span className="text-[10px] bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded">Toi</span>}
+                          {p.uid === roomData.hostId && <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">Hôte</span>}
+                        </div>
+                        {isHost && (
+                          <button
+                            onClick={() => handleAssignRole(p.uid, 'suspect', 'A')}
+                            className="text-[11px] text-zinc-400 hover:text-amber-300 transition"
+                          >
+                            Mettre Suspect
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Colonne Suspects */}
+              <div className="bg-zinc-900/70 border border-amber-500/30 rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-amber-400" />
+                    <h3 className="font-bold text-white">LES SUSPECTS</h3>
+                  </div>
+                  <span className="text-xs bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full font-typewriter">
+                    {suspectPlayers.length} suspect{suspectPlayers.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+                {suspectPlayers.length === 0 ? (
+                  <p className="text-xs text-zinc-500 italic py-4 text-center">Aucun suspect pour l'instant</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {suspectPlayers.map(p => {
+                      const tColor = TEAM_COLORS.find(t => t.id === p.teamId) || TEAM_COLORS[0];
+                      return (
+                        <div key={p.uid} className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/80 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${tColor.dot}`} />
+                            <span className="font-medium text-sm">{p.name}</span>
+                            {p.uid === user.uid && <span className="text-[10px] bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded">Toi</span>}
+                            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-typewriter ${tColor.badge}`}>
+                              {tColor.name}
+                            </span>
+                          </div>
+                          {isHost && (
+                            <div className="flex items-center gap-1">
+                              {TEAM_COLORS.map(tc => (
+                                <button
+                                  key={tc.id}
+                                  onClick={() => handleAssignRole(p.uid, 'suspect', tc.id)}
+                                  className={`w-6 h-6 rounded-md text-[10px] font-bold border transition ${p.teamId === tc.id ? tc.badge : 'bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-200'}`}
+                                  title={`Mettre dans ${tc.name}`}
+                                >
+                                  {tc.id}
+                                </button>
+                              ))}
+                              <button
+                                onClick={() => handleAssignRole(p.uid, 'police', null)}
+                                className="ml-1 text-[10px] px-2 py-1 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 border border-blue-500/30 transition"
+                              >
+                                Police
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            ÉCRAN 2 : PHASE 1 — PRÉPARATION DE L'ALIBI (3 MIN)
+           ============================================================ */}
+        {roomId && roomData && roomData.phase === 'alibi' && (
+          <div className="space-y-6">
+            {/* Barre Chrono */}
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center border font-typewriter text-xl font-bold ${remainingSeconds <= 30 ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse' : 'bg-amber-400/10 border-amber-400/40 text-amber-300'}`}>
+                  {formatTime(remainingSeconds)}
+                </div>
+                <div>
+                  <div className="text-xs font-typewriter uppercase tracking-widest text-amber-400">Phase 1 — Alibi</div>
+                  <h2 className="text-xl font-extrabold text-white">
+                    {isPolice ? "Préparez vos questions pièges" : `Préparez votre alibi (${myTeamId ? `Binôme ${myTeamId}` : 'Suspect'})`}
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    {isPolice
+                      ? "Observez bien les 4 preuves ci-dessous pour piéger les binômes."
+                      : "Mettez-vous d'accord avec votre complice (en vocal) sur tous les détails !"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleToggleReady}
+                  className={`px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 transition border ${myPlayer?.ready ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700'}`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {myPlayer?.ready ? 'Prêt !' : 'On est prêts'}
+                </button>
+                {(isHost || isPolice) && (
+                  <button
+                    onClick={handleStartInterrogation}
+                    className={`px-5 py-2.5 rounded-xl text-sm font-extrabold flex items-center gap-2 transition ${allReady || remainingSeconds === 0 ? 'bg-amber-400 text-zinc-950 shadow-lg shadow-amber-500/20' : 'bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-amber-300 border border-amber-400/40'}`}
+                  >
+                    Passer à l'interrogatoire
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 4 Cartes Preuve */}
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs font-typewriter uppercase tracking-widest text-zinc-400 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-amber-400" />
+                  Pièces à conviction retenues (4 preuves communes)
+                </h3>
+                <span className="stamp text-[10px] text-rose-500/80">CONFIDENTIEL</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {(roomData.evidence || []).map((card, i) => (
+                  <div
+                    key={card.id || i}
+                    className="bg-[#f6f1e4] text-zinc-900 rounded-2xl p-4 shadow-xl border-2 border-zinc-300 relative overflow-hidden flex flex-col justify-between min-h-[150px]"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <span className="font-typewriter text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                        PREUVE #{i + 1}
+                      </span>
+                      <span className="text-2xl">{card.emoji}</span>
+                    </div>
+                    <div>
+                      <h4 className="font-typewriter font-bold text-base leading-snug mb-1.5 text-zinc-950">
+                        {card.title}
+                      </h4>
+                      <p className="text-xs text-zinc-600 font-typewriter leading-relaxed">
+                        {card.detail}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Idées de questions pour la police */}
+            {isPolice && (
+              <div className="bg-zinc-900/70 border border-blue-500/30 rounded-2xl p-5">
+                <h3 className="text-sm font-bold text-blue-300 mb-3 flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4" />
+                  Exemples de questions pièges (à utiliser pendant l'interrogatoire)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {QUESTION_SUGGESTIONS.slice(0, 6).map((q, idx) => (
+                    <div key={idx} className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-xl px-3 py-2 font-typewriter">
+                      "{q}"
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Statut Prêt des joueurs */}
+            <div className="flex flex-wrap gap-2">
+              {playersList.map(p => (
+                <div
+                  key={p.uid}
+                  className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1.5 ${p.ready ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}
+                >
+                  {p.ready ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                  {p.name}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            ÉCRAN 3 : PHASE 2 — L'INTERROGATOIRE (8 QUESTIONS)
+           ============================================================ */}
+        {roomId && roomData && roomData.phase === 'interrogation' && (
+          <div className="space-y-6">
+            {/* Barre de progression & scores rapides */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-900/90 border border-zinc-800 rounded-2xl px-5 py-3.5">
+              <div className="flex items-center gap-3">
+                <span className="font-typewriter font-bold text-amber-400 bg-amber-400/10 border border-amber-400/30 px-3 py-1 rounded-lg text-sm">
+                  Q{roomData.questionIndex}/{MAX_QUESTIONS}
+                </span>
+                <div className="w-28 sm:w-40 h-2 bg-zinc-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all duration-500"
+                    style={{ width: `${(roomData.questionIndex / MAX_QUESTIONS) * 100}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {activeTeamIds.map(tid => {
+                  const tc = TEAM_COLORS.find(t => t.id === tid) || TEAM_COLORS[0];
+                  return (
+                    <div key={tid} className={`text-xs px-2.5 py-1 rounded-lg border font-typewriter font-bold ${tc.badge}`}>
+                      {tc.name} : {roomData.scores?.[tid] || 0} pts
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ÉTAPE A : LA POLICE CHOISIT LA QUESTION */}
+            {roomData.questionStatus === 'waiting_question' && (
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-6 shadow-xl">
+                {isPolice ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+                        <Shield className="w-5 h-5 text-blue-400" />
+                        Posez la question #{roomData.questionIndex}
+                      </h2>
+                      <button
+                        onClick={() => setShowSuggestions(!showSuggestions)}
+                        className="text-xs bg-zinc-800 hover:bg-zinc-700 text-amber-300 px-3 py-1.5 rounded-lg border border-zinc-700 transition"
+                      >
+                        {showSuggestions ? 'Masquer les idées' : '💡 Suggestions de questions'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={questionInput}
+                        onChange={(e) => setQuestionInput(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleSendQuestion()}
+                        placeholder="Écrivez votre question piège..."
+                        className="flex-1 bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-xl px-4 py-3.5 text-white font-typewriter outline-none"
+                      />
+                      <button
+                        onClick={() => handleSendQuestion()}
+                        disabled={!questionInput.trim()}
+                        className="bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-zinc-950 font-extrabold px-6 py-3.5 rounded-xl flex items-center justify-center gap-2 transition shrink-0"
+                      >
+                        <Send className="w-4 h-4" />
+                        Envoyer
+                      </button>
+                    </div>
+
+                    {showSuggestions && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+                        {QUESTION_SUGGESTIONS.map((s, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => handleSendQuestion(s)}
+                            className="text-left text-xs font-typewriter bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-400/50 text-zinc-300 px-3 py-2.5 rounded-xl transition"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <div className="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto mb-3 animate-pulse">
+                      <Shield className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-lg font-bold text-white mb-1">La Police prépare sa question...</h3>
+                    <p className="text-xs text-zinc-400 font-typewriter">Gardez votre calme. Ne parlez plus à votre complice !</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ÉTAPE B : LES SUSPECTS RÉPONDENT EN SECRET */}
+            {roomData.questionStatus === 'answering' && (
+              <div className="space-y-5">
+                <div className="bg-zinc-900/90 border border-amber-400/40 rounded-3xl p-6 text-center shadow-xl">
+                  <div className="text-[11px] font-typewriter uppercase tracking-widest text-amber-400 mb-2">
+                    Question #{roomData.questionIndex}
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-typewriter font-bold text-white">
+                    « {roomData.currentQuestion} »
+                  </h2>
+                </div>
+
+                {/* Champ de réponse secret pour un suspect */}
+                {!isPolice && (
+                  <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5">
+                    {roomData.answers?.[user.uid] ? (
+                      <div className="text-center py-4">
+                        <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2" />
+                        <p className="font-bold text-emerald-300">Réponse enregistrée en secret !</p>
+                        <p className="text-xs text-zinc-400 mt-1 font-typewriter">« {roomData.answers[user.uid]} »</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <label className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-amber-400" />
+                          Ta réponse secrète (ton complice ne la voit pas)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={answerInput}
+                          onChange={(e) => setAnswerInput(e.target.value)}
+                          placeholder="Tape ta réponse ici..."
+                          className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-xl px-4 py-3 text-white font-typewriter outline-none resize-none"
+                        />
+                        <button
+                          onClick={handleSubmitAnswer}
+                          disabled={!answerInput.trim()}
+                          className="w-full sm:w-auto bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-zinc-950 font-extrabold px-6 py-2.5 rounded-xl transition flex items-center justify-center gap-2"
+                        >
+                          <Send className="w-4 h-4" />
+                          Sceller ma réponse
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Indicateur de qui a répondu */}
+                <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <span className="text-xs font-typewriter uppercase tracking-widest text-zinc-400">
+                      Statut des suspects : {suspectsAnsweredCount} / {suspectPlayers.length} ont répondu
+                    </span>
+                    {isPolice && (
+                      <button
+                        onClick={handleRevealAnswers}
+                        className={`px-4 py-2 rounded-xl text-sm font-extrabold flex items-center gap-2 transition ${allSuspectsAnswered ? 'bg-amber-400 text-zinc-950 shadow-lg shadow-amber-500/20' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700'}`}
+                      >
+                        <Eye className="w-4 h-4" />
+                        Révéler les réponses
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {suspectPlayers.map(p => {
+                      const hasAnswered = Boolean(roomData.answers?.[p.uid]);
+                      return (
+                        <div
+                          key={p.uid}
+                          className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1.5 ${hasAnswered ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-zinc-950 border-zinc-800 text-zinc-500'}`}
+                        >
+                          {hasAnswered ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5 animate-pulse" />}
+                          {p.name} {hasAnswered ? '— Prêt' : '— Écrit...'}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ÉTAPE C : RÉVÉLATION DES RÉPONSES & JUGEMENT */}
+            {roomData.questionStatus === 'revealed' && (
+              <div className="space-y-5">
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 text-center">
+                  <div className="text-[10px] font-typewriter uppercase tracking-widest text-zinc-400">Question #{roomData.questionIndex}</div>
+                  <div className="text-lg font-typewriter font-bold text-white mt-0.5">« {roomData.currentQuestion} »</div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4">
+                  {activeTeamIds.map(tid => {
+                    const tc = TEAM_COLORS.find(t => t.id === tid) || TEAM_COLORS[0];
+                    const members = teamsMap[tid] || [];
+                    const judgment = roomData.judgments?.[tid];
+                    const teamVotes = roomData.votes?.[tid] || {};
+                    const yesCount = Object.values(teamVotes).filter(v => v === 'yes').length;
+                    const noCount = Object.values(teamVotes).filter(v => v === 'no').length;
+
+                    return (
+                      <div key={tid} className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 relative overflow-hidden">
+                        {/* Tampon visuel */}
+                        {judgment === 'point' && (
+                          <div className="stamp text-emerald-400 text-xs absolute top-4 right-4">VALIDÉ +1</div>
+                        )}
+                        {judgment === 'zero' && (
+                          <div className="stamp text-rose-400 text-xs absolute top-4 right-4">CONTRADICTION</div>
+                        )}
+
+                        <div className="flex items-center gap-2 mb-4">
+                          <span className={`text-xs font-typewriter font-bold px-2.5 py-1 rounded-lg border ${tc.badge}`}>
+                            {tc.name}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                          {members.map(m => (
+                            <div key={m.uid} className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+                              <div className="text-xs text-zinc-400 mb-1.5 font-medium">{m.name}</div>
+                              <div className="font-typewriter text-base text-white">
+                                {roomData.answers?.[m.uid] ? `« ${roomData.answers[m.uid]} »` : <span className="text-zinc-600 italic">Aucune réponse</span>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Boutons de jugement Police */}
+                        {isPolice && (
+                          <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-800/80">
+                            <button
+                              onClick={() => handleJudgeTeam(tid, 'point')}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${judgment === 'point' ? 'bg-emerald-500 text-zinc-950 border-emerald-400' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'}`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              +1 Point (Même alibi)
+                            </button>
+                            <button
+                              onClick={() => handleJudgeTeam(tid, 'zero')}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${judgment === 'zero' ? 'bg-rose-500 text-white border-rose-400' : 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20'}`}
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              0 Point (Contradiction)
+                            </button>
+                            <button
+                              onClick={() => handleJudgeTeam(tid, 'voting')}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${judgment === 'voting' ? 'bg-amber-400 text-zinc-950 border-amber-300' : 'bg-zinc-800 text-amber-300 border-zinc-700 hover:bg-zinc-700'}`}
+                            >
+                              <Scale className="w-3.5 h-3.5" />
+                              Jugement ! (Vote)
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Zone de vote si litigieux */}
+                        {judgment === 'voting' && (
+                          <div className="mt-3 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="text-xs text-amber-200 font-medium flex items-center gap-1.5">
+                              <Gavel className="w-4 h-4" />
+                              Vote populaire : <span className="text-emerald-300 font-bold">{yesCount} OUI</span> / <span className="text-rose-300 font-bold">{noCount} NON</span>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => handleCastVote(tid, 'yes')}
+                                className="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40"
+                              >
+                                Accordé (+1)
+                              </button>
+                              <button
+                                onClick={() => handleCastVote(tid, 'no')}
+                                className="px-3 py-1 rounded-lg text-xs font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40"
+                              >
+                                Refusé (0)
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {isPolice && (
+                  <div className="flex justify-end">
+                    <button
+                      onClick={handleNextQuestion}
+                      className="bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold px-6 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition"
+                    >
+                      {roomData.questionIndex >= MAX_QUESTIONS ? 'Voir le verdict final' : `Question suivante (${roomData.questionIndex + 1}/${MAX_QUESTIONS})`}
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ============================================================
+            ÉCRAN 4 : PHASE 3 — VERDICT FINAL
+           ============================================================ */}
+        {roomId && roomData && roomData.phase === 'verdict' && (
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="text-center">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-typewriter uppercase tracking-widest mb-3">
+                <Award className="w-4 h-4" /> Fin de la Garde à Vue
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-extrabold text-white">Verdict du Tribunal</h2>
+            </div>
+
+            <div className="space-y-4">
+              {activeTeamIds
+                .sort((a, b) => (roomData.scores?.[b] || 0) - (roomData.scores?.[a] || 0))
+                .map((tid) => {
+                  const tc = TEAM_COLORS.find(t => t.id === tid) || TEAM_COLORS[0];
+                  const score = roomData.scores?.[tid] || 0;
+                  const members = teamsMap[tid] || [];
+                  const verdict = getVerdict(score);
+
+                  return (
+                    <div key={tid} className={`bg-zinc-900/90 border-2 ${verdict.border} rounded-3xl p-6 relative overflow-hidden shadow-xl`}>
+                      <div className={`stamp ${verdict.color} text-xs absolute top-5 right-5`}>
+                        {verdict.stamp}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 mb-2">
+                        <span className={`text-xs font-typewriter font-bold px-2.5 py-1 rounded-lg border ${tc.badge}`}>
+                          {tc.name}
+                        </span>
+                        <span className="text-sm text-zinc-300 font-medium">
+                          {members.map(m => m.name).join(' & ')}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-2 mb-2">
+                        <span className="text-4xl font-extrabold text-white">{score}</span>
+                        <span className="text-zinc-400 font-typewriter text-sm">/ {MAX_QUESTIONS} points</span>
+                      </div>
+                      <h3 className={`text-lg font-extrabold ${verdict.color}`}>{verdict.title}</h3>
+                      <p className="text-xs text-zinc-400 font-typewriter mt-1">{verdict.sub}</p>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3 pt-4">
+              {isHost && (
+                <button
+                  onClick={handleBackToLobby}
+                  className="bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold px-6 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Nouvelle manche (changer les rôles)
+                </button>
+              )}
+              <button
+                onClick={handleLeaveRoom}
+                className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-bold px-6 py-3 rounded-xl flex items-center gap-2 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                Quitter la salle
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
